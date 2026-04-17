@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Musiqa Pleyeri</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', sans-serif; background: #121212; color: #fff; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 1rem; }
+  .player { background: linear-gradient(145deg, #1e1e2e, #2a2a3e); border-radius: 28px; padding: 2rem; max-width: 380px; width: 100%; box-shadow: 0 30px 80px rgba(0,0,0,0.6); }
+  .album-art { width: 220px; height: 220px; border-radius: 50%; margin: 0 auto 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 5rem; box-shadow: 0 10px 40px rgba(0,0,0,0.4); transition: all 0.5s; position: relative; border: 4px solid #333; }
+  .album-art.spinning { animation: spin 8s linear infinite; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  .song-info { text-align: center; margin-bottom: 1.5rem; }
+  .song-title { font-size: 1.2rem; font-weight: 700; margin-bottom: 4px; }
+  .song-artist { color: #888; font-size: 0.9rem; }
+  .progress-wrap { margin-bottom: 1rem; }
+  .time-row { display: flex; justify-content: space-between; font-size: 0.75rem; color: #888; margin-bottom: 6px; }
+  input[type="range"] { width: 100%; accent-color: #a29bfe; cursor: pointer; }
+  .controls { display: flex; justify-content: center; align-items: center; gap: 1.2rem; margin-bottom: 1.5rem; }
+  .ctrl-btn { background: none; border: none; color: #888; cursor: pointer; font-size: 1.3rem; transition: color 0.2s; padding: 6px; }
+  .ctrl-btn:hover { color: #fff; }
+  .ctrl-btn.active { color: #a29bfe; }
+  .play-btn { background: #a29bfe; color: #fff; border: none; width: 58px; height: 58px; border-radius: 50%; font-size: 1.4rem; cursor: pointer; transition: all 0.2s; box-shadow: 0 6px 20px rgba(162,155,254,0.4); }
+  .play-btn:hover { background: #8e7cf0; transform: scale(1.05); }
+  .volume-row { display: flex; gap: 10px; align-items: center; margin-bottom: 1.5rem; }
+  .playlist { max-height: 180px; overflow-y: auto; }
+  .pl-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; cursor: pointer; transition: background 0.2s; }
+  .pl-item:hover { background: rgba(255,255,255,0.05); }
+  .pl-item.active { background: rgba(162,155,254,0.15); }
+  .pl-icon { font-size: 1.6rem; width: 36px; text-align: center; }
+  .pl-info { flex: 1; }
+  .pl-name { font-size: 0.88rem; font-weight: 500; }
+  .pl-artist { font-size: 0.72rem; color: #888; }
+  .pl-dur { font-size: 0.72rem; color: #888; }
+  .now-dot { width: 8px; height: 8px; background: #a29bfe; border-radius: 50%; flex-shrink: 0; }
+</style>
+</head>
+<body>
+<div class="player">
+  <div class="album-art" id="art">🎵</div>
+  <div class="song-info">
+    <div class="song-title" id="title">Kuy Nomi</div>
+    <div class="song-artist" id="artist">Ijrochi</div>
+  </div>
+  <div class="progress-wrap">
+    <div class="time-row"><span id="curr">0:00</span><span id="dur">0:00</span></div>
+    <input type="range" id="progress" min="0" max="100" value="0" oninput="seek(this.value)">
+  </div>
+  <div class="controls">
+    <button class="ctrl-btn" id="shuffleBtn" onclick="toggleShuffle()">🔀</button>
+    <button class="ctrl-btn" onclick="prev()">⏮</button>
+    <button class="play-btn" id="playBtn" onclick="togglePlay()">▶</button>
+    <button class="ctrl-btn" onclick="next()">⏭</button>
+    <button class="ctrl-btn" id="repeatBtn" onclick="toggleRepeat()">🔁</button>
+  </div>
+  <div class="volume-row">
+    <span>🔈</span>
+    <input type="range" id="volume" min="0" max="100" value="80" style="flex:1">
+    <span>🔊</span>
+  </div>
+  <div class="playlist" id="playlist"></div>
+</div>
+<script>
+const songs = [
+  { title: "Sog'inch", artist: 'Ulmas Yusupov', icon: '🌺', color: '#ff7675', duration: 214 },
+  { title: 'Hayot Gozal', artist: 'Shahlo Hasanova', icon: '🌸', color: '#fd79a8', duration: 187 },
+  { title: "Ko'zlarimda", artist: 'Jaloliddin Ahmadaliyev', icon: '🌙', color: '#6c5ce7', duration: 243 },
+  { title: 'Ona Yurt', artist: 'Yulduz Usmanova', icon: '🏔', color: '#00b894', duration: 196 },
+  { title: 'Sevgi Qushigi', artist: 'Munisa Rizayeva', icon: '💝', color: '#e84393', duration: 228 },
+  { title: 'Bahor Keldi', artist: 'Sardor Rahimxon', icon: '🌿', color: '#55efc4', duration: 172 },
+  { title: 'Tongotar', artist: 'Ozodbek Nazarbekov', icon: '☀️', color: '#fdcb6e', duration: 203 },
+];
+let current = 0, playing = false, shuffle = false, repeat = false, elapsed = 0, interval = null;
+function fmt(s) { return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); }
+function render() {
+  const s = songs[current];
+  document.getElementById('art').textContent = s.icon;
+  document.getElementById('art').style.background = 'radial-gradient(circle, ' + s.color + '44, ' + s.color + '22)';
+  document.getElementById('art').style.borderColor = s.color + '88';
+  document.getElementById('title').textContent = s.title;
+  document.getElementById('artist').textContent = s.artist;
+  document.getElementById('dur').textContent = fmt(s.duration);
+  document.getElementById('curr').textContent = fmt(elapsed);
+  document.getElementById('progress').max = s.duration;
+  document.getElementById('progress').value = elapsed;
+  renderPlaylist();
+}
+function renderPlaylist() {
+  document.getElementById('playlist').innerHTML = songs.map(function(s,i) {
+    return '<div class="pl-item ' + (i===current?'active':'') + '" onclick="playSong(' + i + ')">' +
+      '<span class="pl-icon">' + s.icon + '</span>' +
+      '<div class="pl-info"><div class="pl-name">' + s.title + '</div><div class="pl-artist">' + s.artist + '</div></div>' +
+      (i===current ? '<div class="now-dot"></div>' : '') +
+      '<span class="pl-dur">' + fmt(s.duration) + '</span></div>';
+  }).join('');
+}
+function togglePlay() {
+  playing = !playing;
+  document.getElementById('playBtn').textContent = playing ? '⏸' : '▶';
+  document.getElementById('art').classList.toggle('spinning', playing);
+  if (playing) {
+    interval = setInterval(function() {
+      elapsed++;
+      if (elapsed >= songs[current].duration) { elapsed = 0; if (!repeat) { clearInterval(interval); playing = false; next(); return; } }
+      document.getElementById('curr').textContent = fmt(elapsed);
+      document.getElementById('progress').value = elapsed;
+    }, 1000);
+  } else { clearInterval(interval); }
+}
+function seek(val) { elapsed = parseInt(val); document.getElementById('curr').textContent = fmt(elapsed); }
+function playSong(idx) { clearInterval(interval); playing = false; elapsed = 0; current = idx; render(); togglePlay(); }
+function prev() { clearInterval(interval); playing = false; elapsed = 0; current = (current - 1 + songs.length) % songs.length; render(); togglePlay(); }
+function next() {
+  clearInterval(interval); playing = false; elapsed = 0;
+  if (shuffle) current = Math.floor(Math.random() * songs.length);
+  else current = (current + 1) % songs.length;
+  render(); togglePlay();
+}
+function toggleShuffle() { shuffle = !shuffle; document.getElementById('shuffleBtn').classList.toggle('active', shuffle); }
+function toggleRepeat() { repeat = !repeat; document.getElementById('repeatBtn').classList.toggle('active', repeat); }
+render();
+</script>
+</body>
+</html>
